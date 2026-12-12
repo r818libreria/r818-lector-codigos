@@ -6,17 +6,18 @@
   <title>R8:18 · Lector de códigos</title>
   <script src="https://unpkg.com/html5-qrcode"></script>
   <style>
+    * { box-sizing: border-box; }
     body { margin:0; padding:24px; background:#FDFBF8; color:#24483F; font-family:Arial,sans-serif; text-align:center; }
     header { background:#3D7168; color:white; padding:22px; border-radius:14px; margin-bottom:24px; }
     h1 { margin:0; }
-    #reader { width:100%; max-width:480px; min-height:300px; box-sizing:border-box; margin:20px auto; padding:10px; border-radius:14px; background:#172b27; overflow:hidden; }
-    #reader video { display:block !important; width:100% !important; height:auto !important; min-height:260px; max-height:440px; object-fit:cover; }
-    #reader__scan_region { min-height:260px; }
-    #reader__scan_region video { object-fit:cover; }
+    #reader { width:100%; max-width:540px; min-height:300px; margin:20px auto; padding:10px; border-radius:14px; background:#07110f; overflow:hidden; }
+    #reader__scan_region { width:100%; min-height:280px; background:#07110f; }
+    #reader__scan_region video,
+    #reader video { display:block !important; width:100% !important; height:320px !important; min-height:260px !important; max-height:440px !important; object-fit:contain !important; background:#000 !important; }
     #reader__dashboard { padding:8px; color:#24483F; }
-    #status { min-height:24px; overflow-wrap:anywhere; }
+    #status { min-height:28px; margin:18px; overflow-wrap:anywhere; }
     button { background:#3D7168; color:white; border:0; padding:14px 22px; border-radius:9px; font-size:16px; cursor:pointer; }
-    #status { margin:18px; }
+    button:disabled { opacity:.6; cursor:wait; }
   </style>
 </head>
 <body>
@@ -24,45 +25,83 @@
   <h2>Escanear producto</h2>
   <p>Permite el acceso a la cámara y enfoca el código.</p>
   <div id="reader"></div>
-  <p id="status">Preparando cámara...</p>
-  <button onclick="iniciar()">Activar cámara</button>
+  <p id="status">Pulsa «Activar cámara» para comenzar.</p>
+  <button id="startButton" type="button">Activar cámara</button>
   <script>
     const APP_URL = "https://script.google.com/macros/s/AKfycbyjk1eRiJL1pHSVRdJXTVhB4H36CQ8ogJe9eKQpBO347RC9gmnPhpPQgerZWfhD14ws/exec";
     const parametros = new URLSearchParams(window.location.search);
     const origen = parametros.get("origen") === "pedido" ? "pedido" : "inventario";
     let lector = null;
     let ocupado = false;
+    let iniciando = false;
+
+    const statusEl = document.getElementById("status");
+    const button = document.getElementById("startButton");
+
+    function esMovil() {
+      return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    }
+
+    async function esperarVideo() {
+      const inicio = Date.now();
+      while (Date.now() - inicio < 6000) {
+        const video = document.querySelector("#reader video");
+        if (video) {
+          video.setAttribute("playsinline", "true");
+          video.setAttribute("autoplay", "true");
+          video.muted = true;
+          video.style.display = "block";
+          try { await video.play(); } catch (e) {}
+          if (video.videoWidth > 0 && video.videoHeight > 0) return true;
+        }
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      return false;
+    }
 
     async function iniciar() {
-      const status = document.getElementById("status");
-      status.textContent = "Solicitando acceso a la cámara…";
+      if (iniciando || (lector && lector.isScanning)) return;
+      iniciando = true;
       ocupado = false;
+      button.disabled = true;
+      statusEl.textContent = "Solicitando acceso a la cámara…";
       try {
         if (lector) {
           try { if (lector.isScanning) await lector.stop(); } catch (e) {}
           try { await lector.clear(); } catch (e) {}
         }
-        lector = new Html5Qrcode("reader", { verbose: true });
+        if (typeof Html5Qrcode === "undefined") throw new Error("No se pudo cargar el lector. Revisa tu conexión a internet.");
+        lector = new Html5Qrcode("reader", { verbose: false });
         const camaras = await Html5Qrcode.getCameras();
-        if (!camaras || !camaras.length) throw new Error("El navegador no detectó ninguna cámara.");
-        const trasera = camaras.find(c => /back|rear|environment|trasera|posterior/i.test(c.label));
-        const camaraId = (trasera || camaras[camaras.length - 1]).id;
-        status.textContent = "Cámara encontrada. Iniciando vista…";
+        if (!camaras || !camaras.length) throw new Error("El navegador no detectó ninguna cámara disponible.");
+
+        const trasera = camaras.find(c => /back|rear|environment|trasera|posterior|back camera/i.test(c.label || ""));
+        const elegida = esMovil() ? (trasera || camaras[0]) : camaras[0];
+        statusEl.textContent = "Cámara encontrada. Iniciando video…";
+
         await lector.start(
-          camaraId,
-          { fps:10, qrbox:(ancho, alto) => {
-              const lado = Math.min(ancho, 360);
-              return { width: Math.max(220, Math.floor(lado * 0.88)), height: Math.max(90, Math.floor(lado * 0.42)) };
-            }, aspectRatio: 1.777, disableFlip: false, formatsToSupport:[
-            Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
-            Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E,
-            Html5QrcodeSupportedFormats.CODE_128
-          ]},
+          elegida.id,
+          {
+            fps: 10,
+            qrbox: (ancho, alto) => ({
+              width: Math.max(220, Math.min(ancho - 24, 480)),
+              height: Math.max(90, Math.min(150, alto - 24))
+            }),
+            aspectRatio: 1.777,
+            disableFlip: false,
+            formatsToSupport: [
+              Html5QrcodeSupportedFormats.EAN_13,
+              Html5QrcodeSupportedFormats.EAN_8,
+              Html5QrcodeSupportedFormats.UPC_A,
+              Html5QrcodeSupportedFormats.UPC_E,
+              Html5QrcodeSupportedFormats.CODE_128
+            ]
+          },
           async (codigo) => {
             if (ocupado) return;
             ocupado = true;
-            status.textContent = "Código leído: " + codigo + ". Regresando a R8:18...";
-            try { await lector.stop(); } catch (error) {}
+            statusEl.textContent = "Código leído: " + codigo + ". Regresando a R8:18…";
+            try { if (lector && lector.isScanning) await lector.stop(); } catch (e) {}
             const destino = new URL(APP_URL);
             destino.searchParams.set("codigo", codigo);
             destino.searchParams.set("origen", origen);
@@ -70,14 +109,22 @@
           },
           () => {}
         );
-        status.textContent = "Cámara activa. Enfoca el código dentro del recuadro.";
-        const video = document.querySelector("#reader video");
-        if (video) { video.setAttribute("playsinline", "true"); video.style.display = "block"; }
+
+        const videoVisible = await esperarVideo();
+        if (videoVisible) {
+          statusEl.textContent = "Cámara activa. Enfoca el código dentro del recuadro.";
+        } else {
+          statusEl.textContent = "La cámara se abrió, pero no está enviando imagen. Cierra otras aplicaciones que puedan usarla y vuelve a intentarlo.";
+        }
       } catch (error) {
-        status.textContent = "No se pudo mostrar la cámara: " + (error && error.message ? error.message : String(error));
+        statusEl.textContent = "No se pudo activar la cámara: " + (error && error.message ? error.message : String(error));
+      } finally {
+        iniciando = false;
+        button.disabled = false;
       }
     }
-    iniciar();
+
+    button.addEventListener("click", iniciar);
   </script>
 </body>
 </html>
