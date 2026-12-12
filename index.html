@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -7,107 +6,59 @@
   <title>R8:18 · Lector de códigos</title>
   <script src="https://unpkg.com/html5-qrcode"></script>
   <style>
-    body {
-      margin: 0;
-      padding: 24px;
-      background: #FDFBF8;
-      color: #24483F;
-      font-family: Arial, sans-serif;
-      text-align: center;
-    }
-    header {
-      background: #3D7168;
-      color: white;
-      padding: 22px;
-      border-radius: 14px;
-      margin-bottom: 24px;
-    }
-    h1 { margin: 0; }
-    #reader {
-      max-width: 480px;
-      margin: 20px auto;
-      background: white;
-      padding: 12px;
-      border-radius: 14px;
-    }
-    button {
-      background: #3D7168;
-      color: white;
-      border: 0;
-      padding: 14px 22px;
-      border-radius: 9px;
-      font-size: 16px;
-      cursor: pointer;
-    }
-    #status { margin: 18px; }
+    body { margin:0; padding:24px; background:#FDFBF8; color:#24483F; font-family:Arial,sans-serif; text-align:center; }
+    header { background:#3D7168; color:white; padding:22px; border-radius:14px; margin-bottom:24px; }
+    h1 { margin:0; }
+    #reader { max-width:480px; margin:20px auto; background:white; padding:12px; border-radius:14px; }
+    button { background:#3D7168; color:white; border:0; padding:14px 22px; border-radius:9px; font-size:16px; cursor:pointer; }
+    #status { margin:18px; }
   </style>
 </head>
 <body>
-  <header>
-    <h1>R8:18</h1>
-    <p>Lector de códigos de barras</p>
-  </header>
-
+  <header><h1>R8:18</h1><p>Lector de códigos de barras</p></header>
   <h2>Escanear producto</h2>
   <p>Permite el acceso a la cámara y enfoca el código.</p>
-
   <div id="reader"></div>
   <p id="status">Preparando cámara...</p>
-
   <button onclick="iniciar()">Activar cámara</button>
-
   <script>
-    const APP_URL =
-      "https://script.google.com/macros/s/AKfycbyjk1eRiJL1pHSVRdJXTVhB4H36CQ8ogJe9eKQpBO347RC9gmnPhpPQgerZWfhD14ws/exec";
-
+    const APP_URL = "https://script.google.com/macros/s/AKfycbyjk1eRiJL1pHSVRdJXTVhB4H36CQ8ogJe9eKQpBO347RC9gmnPhpPQgerZWfhD14ws/exec";
+    const parametros = new URLSearchParams(window.location.search);
+    const origen = parametros.get("origen") === "pedido" ? "pedido" : "inventario";
     let lector = null;
     let ocupado = false;
 
     async function iniciar() {
       const status = document.getElementById("status");
       status.textContent = "Solicitando permiso de cámara...";
-
+      ocupado = false;
       try {
-        if (lector) {
-          await lector.stop().catch(() => {});
-        }
-
+        if (lector) { await lector.stop().catch(() => {}); }
         lector = new Html5Qrcode("reader");
-
         await lector.start(
           { facingMode: "environment" },
-          {
-            fps: 10,
-            qrbox: { width: 280, height: 140 },
-            formatsToSupport: [
-              Html5QrcodeSupportedFormats.EAN_13,
-              Html5QrcodeSupportedFormats.EAN_8,
-              Html5QrcodeSupportedFormats.UPC_A,
-              Html5QrcodeSupportedFormats.UPC_E,
-              Html5QrcodeSupportedFormats.CODE_128
-            ]
-          },
+          { fps:10, qrbox:{width:280,height:140}, formatsToSupport:[
+            Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E,
+            Html5QrcodeSupportedFormats.CODE_128
+          ]},
           async (codigo) => {
             if (ocupado) return;
             ocupado = true;
-
-            status.textContent = "Código leído: " + codigo;
-
-            await lector.stop();
-
-            window.location.href =
-              APP_URL + "?codigo=" + encodeURIComponent(codigo);
+            status.textContent = "Código leído: " + codigo + ". Regresando a R8:18...";
+            try { await lector.stop(); } catch (error) {}
+            const destino = new URL(APP_URL);
+            destino.searchParams.set("codigo", codigo);
+            destino.searchParams.set("origen", origen);
+            window.location.replace(destino.toString());
           },
           () => {}
         );
-
         status.textContent = "Cámara activa. Enfoca el código.";
       } catch (error) {
-        status.textContent =
-          "No se pudo activar la cámara. Revisa los permisos del navegador.";
+        status.textContent = "No se pudo activar la cámara. Revisa los permisos del navegador.";
       }
     }
-
     iniciar();
   </script>
 </body>
